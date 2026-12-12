@@ -1,4 +1,3 @@
-
 // root.ts
 import { User } from "../models/User.js";
 import { Question } from "../models/Question.js";
@@ -61,38 +60,18 @@ const resolvers = {
       };
     },
 
-    questions: async ({ pagination }: { pagination: PaginationInput }) => {
-      const { page, limit } = pagination;
-      const skip = (page - 1) * limit;
-      const questions = await Question.find().skip(skip).limit(limit).lean();
+    questions: async (
+  _: any,
+  { pagination }: { pagination: PaginationInput },
+  context: any
+) => {
+  const { page, limit } = pagination;
+  const skip = (page - 1) * limit;
 
-      const questionsWithVotes = await Promise.all(
-        questions.map(async (q) => {
-          const author = await User.findById(q.author);
-          const voteCount = await Vote.countDocuments({ question: q._id });
-          return {
-            ...q,
-            id: (q._id as Types.ObjectId).toString(),
-            author: author
-              ? {
-                  id: (author._id as Types.ObjectId).toString(),
-                  username: author.username,
-                  email: author.email,
-                }
-              : null,
-            voteCount,
-          };
-        })
-      );
+  const questions = await Question.find().skip(skip).limit(limit).lean();
 
-      const total = await Question.countDocuments();
-      return { questions: questionsWithVotes, total };
-    },
-
-    question: async ({ input }: { input: { id: string } }) => {
-      const q = await Question.findById(input.id).lean();
-      if (!q) return null;
-
+  const questionsWithVotes = await Promise.all(
+    questions.map(async (q) => {
       const author = await User.findById(q.author);
       const voteCount = await Vote.countDocuments({ question: q._id });
 
@@ -105,13 +84,52 @@ const resolvers = {
               username: author.username,
               email: author.email,
             }
-          : null,
+          : {
+              id: "unknown",
+              username: "Deleted User",
+              email: "",
+            },
         voteCount,
       };
-    },
+    })
+  );
+
+  const total = await Question.countDocuments();
+  return { questions: questionsWithVotes, total };
+},
+
+question: async (
+  _: any,
+  { input }: { input: { id: string } },
+  context: any
+) => {
+  const q = await Question.findById(input.id).lean();
+  if (!q) return null;
+
+  const author = await User.findById(q.author);
+  const voteCount = await Vote.countDocuments({ question: q._id });
+
+  return {
+    ...q,
+    id: (q._id as Types.ObjectId).toString(),
+    author: author
+      ? {
+          id: (author._id as Types.ObjectId).toString(),
+          username: author.username,
+          email: author.email,
+        }
+      : {
+          id: "unknown",
+          username: "Deleted User",
+          email: "",
+        },
+    voteCount,
+  };
+},
+
   },
   Mutation: {
-    register: async ({ input }: { input: RegisterInput }) => {
+    register: async (_: any, { input }: { input: RegisterInput }) => {
       const { username, email, password } = input;
       const existing = await User.findOne({ email });
       if (existing) throw new Error("Email already exists");
@@ -125,11 +143,13 @@ const resolvers = {
       return { token, user: { ...newUser.toObject(), id: userId } };
     },
 
-    login: async ({ input }: { input: LoginInput }) => {
-      const user = await User.findOne({ email: input.email });
+    login: async (_: any, { input }: { input: LoginInput }) => {
+      const { email, password } = input;
+      const user = await User.findOne({ email });
+
       if (!user) throw new Error("User not found");
 
-      const valid = await bcrypt.compare(input.password, user.password);
+      const valid = await bcrypt.compare(password, user.password);
       if (!valid) throw new Error("Invalid password");
 
       const userId = (user._id as Types.ObjectId).toString();
@@ -139,9 +159,9 @@ const resolvers = {
     },
 
     createQuestion: async (
-      { input }: { input: CreateQuestionInput },
-      _: any,
-      context: any
+      _: any, // parent (فعلاً نیازش نداریم)
+      { input }: { input: CreateQuestionInput }, // args → شامل input
+      context: any // شامل user (از middleware)
     ) => {
       try {
         console.log("user", context.user);
@@ -166,10 +186,7 @@ const resolvers = {
         };
       } catch (error: any) {
         console.log("error addquestion ", error.message);
-        return {
-          status: "failure",
-          message: "Something went wrong !",
-        };
+        throw new Error("Something went wrong while creating question");
       }
     },
 
